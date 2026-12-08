@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Change Impact Simulator</title>
+<meta name="claude:search" content="An interactive data lineage impact simulator for a supply-chain data warehouse. Pick an initiative, table, column and change type, and it traces the blast radius from the raw layer through mart and BI layers, scores the damage and lists owners to notify. Steel control-room look with a layered lineage schematic and a ruled impact table. Similar to change impact analysis or a data catalog lineage view.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm control room, operator-grade precision, no drama
+   IDEA: a plant control-room mimic panel; lineage is a live schematic whose lines light up as a change propagates
+   PICTURE: layered lineage schematic raw → mart → BI with alarm states revealed hop by hop
+   COLOUR and TYPE: steel panel #d5dbe0, black ink, white modules, alarm red #e8251a; Inter Tight 600 + Inter
+   LAYOUT: change builder beside one dominant risk readout with thin KPI strips; schematic full width; ruled impact table; actions */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0c0d,#eef1f3);--mute:light-dark(#4a535b,#9ba5ae);--line:light-dark(#b7c0c8,#323940);--soft:light-dark(#eef1f3,#262b30);--red:#e8251a;--wrong:light-dark(#c95f00,#ff9a3c);--stale:light-dark(#2f6fd1,#6ea2ff);--warn:light-dark(#8a7200,#e2c94a);--ok:light-dark(#5f6a73,#8e99a3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;text-wrap:balance;margin:0}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:340px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}html{scroll-padding-top:72px}
+button,select,input,textarea{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+table{border-collapse:collapse;width:100%}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{padding-bottom:8px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(30px,4.4vw,48px)}
+.top p{margin:8px 0 0;max-width:62ch;color:var(--mute)}
+.demo{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:4px 12px;white-space:nowrap}
+</style>
+<header class="band top"><div class="wrap">
+  <div>
+    <h1>Change Impact Simulator</h1>
+    <p>Before you change a table, see what breaks. Pick a change and the simulator traces it column by column from raw through mart to BI, then scores the damage.</p>
+  </div>
+  <span class="demo">Demo · fictional supply-chain metadata</span>
+</div></header>
+
+<style>
+.console{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;padding-top:8px}
+@media(max-width:860px){.console{grid-template-columns:minmax(0,1fr)}}
+.mod{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:clamp(16px,2.2vw,24px)}
+.mod h2{font-size:20px;margin-bottom:14px}
+.fld{display:grid;gap:4px;margin-bottom:12px}
+.fld label{font-size:13px;font-weight:600;color:var(--mute)}
+select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:16px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+@media(max-width:420px){.row2{grid-template-columns:minmax(0,1fr)}}
+.btn{min-height:44px;padding:10px 18px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--panel);font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn:hover{filter:brightness(1.15)}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.presets span{width:100%;font-size:13px;color:var(--mute)}
+.chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--soft);cursor:pointer;font-size:14px}
+.chip:hover{border-color:var(--ink)}
+.readout{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:20px}
+@media(max-width:520px){.readout{grid-template-columns:minmax(0,1fr)}}
+.score b{display:block;font:700 clamp(64px,9vw,104px)/.95 "Inter Tight",sans-serif;letter-spacing:-.02em}
+.score .lvl{font:600 22px/1.2 "Inter Tight",sans-serif;margin-top:6px}
+.score p{margin:10px 0 0;font-size:15px;color:var(--mute)}
+.meter{height:10px;border-radius:5px;background:var(--soft);border:1px solid var(--line);margin-top:14px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ink);transition:width .6s}
+.strips{display:grid;gap:0;align-content:start}
+.strip{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+.strip:last-child{border-bottom:0}
+.strip span{color:var(--mute)}.strip b{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.chg{font-size:14px;margin:0 0 16px;padding:10px 12px;background:var(--soft);border-radius:8px}
+.lv-Critical{color:var(--red)}.lv-High{color:var(--wrong)}.lv-Medium{color:var(--warn)}.lv-Low,.lv-None{color:var(--ok)}
+</style>
+<section class="band" style="padding-top:8px"><div class="wrap console">
+  <form class="mod" id="builder" autocomplete="off">
+    <h2>Propose a change</h2>
+    <div class="fld"><label for="fi">Initiative</label><select id="fi"></select></div>
+    <div class="fld"><label for="ft">Table</label><select id="ft"></select></div>
+    <div class="row2">
+      <div class="fld"><label for="fx">Change type</label><select id="fx"></select></div>
+      <div class="fld"><label for="fc">Column</label><select id="fc"></select></div>
+    </div>
+    <button class="btn" type="submit" style="width:100%">Run simulation</button>
+    <div class="presets" id="presets"><span>Try a scenario</span></div>
+  </form>
+  <div class="mod" aria-live="polite">
+    <p class="chg" id="chg"></p>
+    <div class="readout">
+      <div class="score"><b id="sc">0</b><div class="lvl" id="lv">None</div><div class="meter"><i id="mt"></i></div><p id="sum"></p></div>
+      <div class="strips" id="kpis"></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.gh{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.gh h2{font-size:clamp(22px,2.6vw,30px)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.tog{display:flex;align-items:center;gap:8px;font-size:14px;min-height:44px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--red)}
+.board{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:78vh}
+.board svg{display:block}
+.board .hint{font-size:13px;color:var(--mute);padding:10px 14px;border-top:1px solid var(--line);position:sticky;left:0}
+svg .bandr{fill:var(--soft)}svg .ch{font:600 13px Inter,sans-serif;fill:var(--mute)}
+svg .e{fill:none;stroke:var(--line);stroke-width:1.2}
+svg .e.hot{stroke-width:2.2;stroke-dasharray:6 5;animation:flow 1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-11}}
+svg .n{cursor:pointer}svg .n rect{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+svg .n:hover rect{stroke:var(--ink)}
+svg .n .t1{font:600 13px Inter,sans-serif;fill:var(--ink)}svg .n .t2{font:12px Inter,sans-serif;fill:var(--mute)}
+svg .n.dim{opacity:.38}
+svg .s-ORIGIN rect{stroke:var(--ink);stroke-width:2.6}
+svg .s-BREAK rect{stroke:var(--red);stroke-width:2.2;fill:color-mix(in srgb,var(--red) 12%,var(--panel))}
+svg .s-WRONG rect{stroke:var(--wrong);stroke-width:2.2;fill:color-mix(in srgb,var(--wrong) 12%,var(--panel))}
+svg .s-STALE rect{stroke:var(--stale);stroke-width:2;fill:color-mix(in srgb,var(--stale) 10%,var(--panel))}
+svg .s-WARN rect{stroke:var(--warn);stroke-width:2;fill:color-mix(in srgb,var(--warn) 10%,var(--panel))}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="gh">
+    <h2 id="gtitle">Lineage schematic</h2>
+    <div class="legend">
+      <span><i style="background:var(--ink)"></i>Changed</span><span><i style="background:var(--red)"></i>Breaks</span><span><i style="background:var(--wrong)"></i>Wrong numbers</span><span><i style="background:var(--stale)"></i>Goes stale</span><span><i style="background:var(--warn)"></i>Review</span>
+    </div>
+    <label class="tog"><input type="checkbox" id="only"> Impacted only</label>
+  </div>
+  <div class="board" id="board"><div class="fig" id="graph" style="min-height:0"></div><div class="hint">Tap any table or report to see its columns, lineage and sample rows. Scroll sideways on small screens.</div></div>
+</div></section>
+
+<style>
+.tbl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 16px}
+.tbl th{font-size:13px;color:var(--mute);font-weight:600;text-align:left;padding:10px 8px;border-bottom:2px solid var(--ink)}
+.tbl td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td.num{text-align:right;font-variant-numeric:tabular-nums}
+.pill{font-weight:600;white-space:nowrap}.pill::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:currentColor}
+.p-BREAK{color:var(--red)}.p-WRONG{color:var(--wrong)}.p-STALE{color:var(--stale)}.p-WARN{color:var(--warn)}.p-ORIGIN{color:var(--ink)}.p-OK{color:var(--ok)}
+.aname{font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;background:none;border:0;padding:0;text-align:left}
+.empty{padding:28px 8px;color:var(--mute)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="gh"><h2 id="ttitle">Impacted assets</h2></div>
+  <div class="tbl"><table class="stack"><thead><tr><th>Asset</th><th>Layer</th><th>Initiative</th><th>Impact</th><th>Why</th><th>Owner</th><th>Hop</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div></section>
+
+<style>
+.acts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}
+@media(max-width:860px){.acts{grid-template-columns:minmax(0,1fr)}}
+.acts ol,.acts ul{margin:0;padding-left:20px}.acts li{margin-bottom:8px}
+.notify li{list-style:none;margin-left:-20px;display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.notify li:last-child{border-bottom:0}.notify small{display:block;color:var(--mute);font-size:13px}
+.copyrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+#copied{font-size:14px;color:var(--mute)}
+#fallback{display:none;margin-top:12px;min-height:180px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap acts">
+  <div class="mod"><h2>What to do before shipping</h2><ol id="recs"></ol>
+    <div class="copyrow"><button class="btn" type="button" id="copy">Copy impact report</button><span id="copied"></span></div>
+    <textarea id="fallback" readonly aria-label="Impact report text"></textarea>
+  </div>
+  <div class="mod"><h2>Who to notify</h2><ul class="notify" id="notify"></ul></div>
+</div></section>
+
+<style>
+.foot{display:grid;gap:12px}
+details.mod summary{cursor:pointer;font:600 18px "Inter Tight",sans-serif;min-height:32px}
+details.mod p,details.mod li{font-size:15px;color:var(--mute);max-width:80ch}
+details.mod textarea{min-height:160px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:10px 0}
+#ierr{font-size:14px;color:var(--red);margin-left:8px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap foot">
+  <details class="mod"><summary>How the damage score works</summary>
+    <ul>
+      <li>Lineage is tracked per column. Each edge is tagged with how the column is used: selected as-is, used in a calculation, aggregated, used as a join key or used as a filter.</li>
+      <li>The change type and the usage decide the effect. A dropped or renamed column fails the consuming load job, and everything downstream of that job goes stale. A logic change silently shifts numbers. A type change passes through untouched columns but breaks join keys. A column that starts allowing NULLs drops rows from inner joins and skews aggregates.</li>
+      <li>Each impacted asset is weighted by effect (breaks 1.0, wrong numbers 0.9, stale 0.6, review 0.15). Reports are also weighted by tier (T1 ×3, T2 ×2, T3 ×1) and by monthly users. The score is 100 × (1 − e<sup>−sum/20</sup>).</li>
+      <li>Fix effort uses fixed hours per asset and effect, plus 25% for regression testing. Treat it as an order-of-magnitude figure, not an estimate to commit to.</li>
+    </ul>
+  </details>
+  <details class="mod"><summary>Use your own lineage</summary>
+    <p>Copy the current model as JSON, swap in your initiatives, tables and reports (same shape), then paste it back and load it. In production, generate this file from <code>sys.sql_expression_dependencies</code>, parsed ETL SQL and the Power BI Scanner API.</p>
+    <textarea id="ijson" aria-label="Lineage JSON" placeholder="Paste lineage JSON here"></textarea>
+    <button class="btn ghost" type="button" id="iexp">Copy current model</button>
+    <button class="btn" type="button" id="iload">Load lineage</button><span id="ierr"></span>
+  </details>
+</div></section>
+
+<style>
+.drawer{position:fixed;inset:0 0 0 auto;width:min(480px,100vw);background:var(--panel);border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.18);transform:translateX(105%);transition:transform .25s,visibility .25s;z-index:20;display:flex;flex-direction:column;visibility:hidden}
+.drawer.on{transform:none;visibility:visible}
+@media(max-width:600px){.drawer{inset:auto 0 0 0;width:100vw;height:86vh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;transform:translateY(105%)}}
+.dh{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:18px 20px;border-bottom:1px solid var(--line)}
+.dh h3{font-size:22px;overflow-wrap:anywhere}.dh p{margin:4px 0 0;font-size:14px;color:var(--mute)}
+.x{min-width:44px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--soft);cursor:pointer;font-size:20px;line-height:1}
+.db{overflow:auto;padding:16px 20px 28px}
+.db h4{font:600 15px "Inter Tight",sans-serif;margin:20px 0 8px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:14px}.kv span{color:var(--mute)}
+.mini th{font-size:12px;color:var(--mute);text-align:left;padding:6px;border-bottom:1px solid var(--ink);white-space:nowrap}
+.mini td{font-size:13px;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+.mini td code{font-size:12px}
+.why{font-size:14px;padding:10px 12px;border-radius:8px;background:var(--soft);margin-top:12px}
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:19;display:none}.veil.on{display:block}
+</style>
+<div class="veil" id="veil"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-label="Asset details">
+  <div class="dh"><div><h3 id="dt"></h3><p id="ds"></p></div><button class="x" id="dx" type="button" aria-label="Close">×</button></div>
+  <div class="db" id="db"></div>
+</aside>
+
+<script>
+{
+/* ---------- Sample model (fictional) ---------- */
+const MODEL={
+initiatives:{
+"6126":{name:"Supply Chain Raw Ingestion",layer:"raw",owner:"SC Ingestion Pod",source:"SAP S/4HANA, Manhattan WMS, Blue Yonder TMS"},
+"6250":{name:"Conformed Dimensions",layer:"mart",owner:"Enterprise Data Modeling"},
+"6301":{name:"Procurement Mart",layer:"mart",owner:"Procurement Data Team"},
+"6315":{name:"Inventory & Warehouse Mart",layer:"mart",owner:"Inventory Analytics"},
+"6330":{name:"Logistics & Transport Mart",layer:"mart",owner:"Logistics Data Team"},
+"6344":{name:"Order Fulfillment Mart",layer:"mart",owner:"Customer Supply Analytics"},
+"7101":{name:"Supply Chain Control Tower",layer:"bi",owner:"SC Strategy & Ops"},
+"7120":{name:"Procurement Spend Analytics",layer:"bi",owner:"Global Procurement"},
+"7135":{name:"Logistics Cost & Carrier Performance",layer:"bi",owner:"Logistics Excellence"},
+"7142":{name:"S&OP Demand & Fulfillment",layer:"bi",owner:"S&OP Office"},
+"7158":{name:"Inventory Valuation – Finance",layer:"bi",owner:"Finance · Cost Accounting"}},
+raw:[
+{i:"6126",t:"dbo_country",rows:249,refresh:"Daily 01:30 IST",cols:"country_code varchar(3)|country_name nvarchar(100)|region_code varchar(10)|currency_code char(3)|is_active bit",
+ sample:[["IND","India","APAC","INR",1],["DEU","Germany","EMEA","EUR",1],["USA","United States","NA","USD",1],["MEX","Mexico","LATAM","MXN",1]]},
+{i:"6126",t:"dbo_plant",rows:64,refresh:"Daily 01:30 IST",cols:"plant_id varchar(4)|plant_name nvarchar(80)|country_code varchar(3)|plant_type varchar(20)|city nvarchar(80)",
+ sample:[["IN01","Chakan Assembly","IND","Assembly","Pune"],["DE04","Leipzig DC","DEU","Distribution","Leipzig"],["US12","Memphis Hub","USA","Distribution","Memphis"],["MX02","Saltillo Plant","MEX","Assembly","Saltillo"]]},
+{i:"6126",t:"dbo_material",rows:184220,refresh:"Daily 01:45 IST",cols:"material_id varchar(18)|material_desc nvarchar(200)|material_group varchar(9)|base_uom varchar(3)|standard_cost decimal(15,4)|currency_code char(3)",
+ sample:[["000000000010045871","Hydraulic pump assy 24V","HYD-200","EA","182.4500","EUR"],["000000000010092310","Bearing 6204-2RS","BRG-110","EA","212.0000","INR"],["000000000020001877","Corrugated carton 600x400","PKG-010","EA","0.8700","USD"]]},
+{i:"6126",t:"dbo_vendor",rows:12480,refresh:"Daily 01:45 IST",cols:"vendor_id varchar(10)|vendor_name nvarchar(120)|country_code varchar(3)|payment_terms varchar(4)|vendor_category varchar(30)",
+ sample:[["0000400123","Deccan Forgings Pvt Ltd","IND","Z030","Direct · Metal"],["0000400871","Kessler Wälzlager GmbH","DEU","Z045","Direct · Bearings"],["0000512240","Ridgeline Packaging Co","USA","Z030","Indirect · Packaging"]]},
+{i:"6126",t:"dbo_customer",rows:38915,refresh:"Daily 01:45 IST",cols:"customer_id varchar(10)|customer_name nvarchar(120)|country_code varchar(3)|sales_channel varchar(20)",
+ sample:[["0001200456","Sharma Auto Components","IND","Distributor"],["0001300112","Nordbau Maschinen GmbH","DEU","OEM"],["0001400987","Lakeside Equipment Inc","USA","Aftermarket"]]},
+{i:"6126",t:"dbo_fx_rate",rows:1204880,refresh:"Daily 00:30 IST",cols:"from_currency char(3)|to_currency char(3)|rate_date date|exchange_rate decimal(18,8)",
+ sample:[["INR","USD","2026-12-07","0.01183000"],["EUR","USD","2026-12-07","1.05420000"],["MXN","USD","2026-12-07","0.04910000"]]},
+{i:"6126",t:"dbo_purchase_order",rows:9842113,refresh:"Hourly :05",cols:"po_number varchar(10)|po_line int|vendor_id varchar(10)|material_id varchar(18)|plant_id varchar(4)|order_qty decimal(13,3)|net_price decimal(15,4)|currency_code char(3)|po_date date|promised_date date",
+ sample:[["4500918273",10,"0000400123","000000000010045871","IN01","120.000","15240.0000","INR","2026-11-02","2026-11-20"],["4500918274",10,"0000400871","000000000010092310","DE04","5000.000","2.4100","EUR","2026-11-03","2026-11-17"]]},
+{i:"6126",t:"dbo_goods_receipt",rows:8911407,refresh:"Hourly :10",cols:"gr_number varchar(10)|po_number varchar(10)|po_line int|received_qty decimal(13,3)|gr_date date",
+ sample:[["5000771234","4500918273",10,"120.000","2026-11-19"],["5000771251","4500918274",10,"4800.000","2026-11-21"]]},
+{i:"6126",t:"dbo_inventory_snapshot",rows:412778904,refresh:"Daily 02:15 IST",cols:"snapshot_date date|plant_id varchar(4)|material_id varchar(18)|on_hand_qty decimal(13,3)|safety_stock_qty decimal(13,3)|blocked_qty decimal(13,3)",
+ sample:[["2026-12-07","IN01","000000000010045871","340.000","200.000","0.000"],["2026-12-07","DE04","000000000010092310","1850.000","2500.000","40.000"]]},
+{i:"6126",t:"dbo_sales_order",rows:21604550,refresh:"Hourly :20",cols:"so_number varchar(10)|so_line int|customer_id varchar(10)|material_id varchar(18)|plant_id varchar(4)|order_qty decimal(13,3)|requested_date date|net_value decimal(15,2)|currency_code char(3)",
+ sample:[["0060123456",10,"0001200456","000000000010045871","IN01","25.000","2026-12-12","456250.00","INR"],["0060123502",20,"0001300112","000000000010092310","DE04","900.000","2026-12-15","2610.00","EUR"]]},
+{i:"6126",t:"dbo_shipment",rows:17250331,refresh:"Hourly :25",cols:"shipment_id varchar(12)|so_number varchar(10)|so_line int|carrier_id varchar(6)|origin_plant_id varchar(4)|dest_country_code varchar(3)|ship_date date|delivered_date date|shipped_qty decimal(13,3)|freight_cost decimal(12,2)|currency_code char(3)",
+ sample:[["SHP000812345","0060123456",10,"CR0017","IN01","IND","2026-12-09","","25.000","8400.00","INR"],["SHP000812391","0060123502",20,"CR0042","DE04","DEU","2026-12-10","2026-12-12","900.000","318.50","EUR"]]},
+{i:"6126",t:"dbo_carrier",rows:142,refresh:"Daily 01:30 IST",cols:"carrier_id varchar(6)|carrier_name nvarchar(80)|transport_mode varchar(10)|scac_code char(4)",
+ sample:[["CR0017","Konkan Roadways","ROAD","KNKR"],["CR0042","Hanseatic Freight","ROAD","HNSF"],["CR0088","Gulfline Ocean","OCEAN","GLFO"]]}
+],
+mart:[
+{i:"6250",t:"dim_country",rows:249,refresh:"Daily 03:00 IST",cols:[["country_key","int","derived",""],["country_code","varchar(3)","pass","dbo_country.country_code"],["country_name","nvarchar(100)","pass","dbo_country.country_name"],["region_name","varchar(40)","derived","dbo_country.region_code"],["currency_code","char(3)","pass","dbo_country.currency_code"]],f:"dbo_country.is_active"},
+{i:"6250",t:"dim_plant",rows:64,refresh:"Daily 03:10 IST",cols:[["plant_key","int","derived",""],["plant_id","varchar(4)","pass","dbo_plant.plant_id"],["plant_name","nvarchar(80)","pass","dbo_plant.plant_name"],["plant_type","varchar(20)","pass","dbo_plant.plant_type"],["country_key","int","pass","dim_country.country_key"]],j:"dbo_plant.country_code,dim_country.country_code"},
+{i:"6250",t:"dim_material",rows:184220,refresh:"Daily 03:15 IST",cols:[["material_key","int","derived",""],["material_id","varchar(18)","pass","dbo_material.material_id"],["material_desc","nvarchar(200)","pass","dbo_material.material_desc"],["material_group","varchar(9)","pass","dbo_material.material_group"],["base_uom","varchar(3)","pass","dbo_material.base_uom"],["standard_cost_usd","decimal(15,4)","derived","dbo_material.standard_cost,dbo_fx_rate.exchange_rate"]],j:"dbo_material.currency_code,dbo_fx_rate.from_currency",f:"dbo_fx_rate.to_currency,dbo_fx_rate.rate_date"},
+{i:"6301",t:"dim_vendor",rows:12480,refresh:"Daily 03:30 IST",cols:[["vendor_key","int","derived",""],["vendor_id","varchar(10)","pass","dbo_vendor.vendor_id"],["vendor_name","nvarchar(120)","pass","dbo_vendor.vendor_name"],["vendor_category","varchar(30)","pass","dbo_vendor.vendor_category"],["country_key","int","pass","dim_country.country_key"]],j:"dbo_vendor.country_code,dim_country.country_code"},
+{i:"6301",t:"fact_purchase_order",rows:9842113,refresh:"Hourly :35",cols:[["po_number","varchar(10)","pass","dbo_purchase_order.po_number"],["po_line","int","pass","dbo_purchase_order.po_line"],["vendor_key","int","pass","dim_vendor.vendor_key"],["material_key","int","pass","dim_material.material_key"],["plant_key","int","pass","dim_plant.plant_key"],["order_qty","decimal(13,3)","pass","dbo_purchase_order.order_qty"],["spend_usd","decimal(18,2)","derived","dbo_purchase_order.order_qty,dbo_purchase_order.net_price,dbo_fx_rate.exchange_rate"],["po_date","date","pass","dbo_purchase_order.po_date"],["promised_date","date","pass","dbo_purchase_order.promised_date"]],j:"dbo_purchase_order.vendor_id,dim_vendor.vendor_id,dbo_purchase_order.material_id,dim_material.material_id,dbo_purchase_order.plant_id,dim_plant.plant_id,dbo_purchase_order.currency_code,dbo_fx_rate.from_currency",f:"dbo_fx_rate.to_currency,dbo_fx_rate.rate_date"},
+{i:"6301",t:"fact_vendor_otd",rows:1148200,refresh:"Daily 04:30 IST",cols:[["vendor_key","int","pass","fact_purchase_order.vendor_key"],["month_start","date","derived","dbo_goods_receipt.gr_date"],["lines_received","int","aggregate","dbo_goods_receipt.gr_number"],["on_time_lines","int","aggregate","dbo_goods_receipt.gr_date,fact_purchase_order.promised_date"],["otd_pct","decimal(5,2)","derived","dbo_goods_receipt.gr_date,fact_purchase_order.promised_date"]],j:"dbo_goods_receipt.po_number,fact_purchase_order.po_number,dbo_goods_receipt.po_line,fact_purchase_order.po_line"},
+{i:"6315",t:"fact_inventory_daily",rows:412778904,refresh:"Daily 05:00 IST",cols:[["snapshot_date","date","pass","dbo_inventory_snapshot.snapshot_date"],["plant_key","int","pass","dim_plant.plant_key"],["material_key","int","pass","dim_material.material_key"],["on_hand_qty","decimal(13,3)","pass","dbo_inventory_snapshot.on_hand_qty"],["safety_stock_qty","decimal(13,3)","pass","dbo_inventory_snapshot.safety_stock_qty"],["inventory_value_usd","decimal(18,2)","derived","dbo_inventory_snapshot.on_hand_qty,dim_material.standard_cost_usd"],["stockout_flag","bit","derived","dbo_inventory_snapshot.on_hand_qty,dbo_inventory_snapshot.safety_stock_qty"]],j:"dbo_inventory_snapshot.plant_id,dim_plant.plant_id,dbo_inventory_snapshot.material_id,dim_material.material_id"},
+{i:"6315",t:"agg_inventory_health_weekly",rows:2310450,refresh:"Weekly Mon 06:00 IST",cols:[["week_start","date","derived","fact_inventory_daily.snapshot_date"],["region_name","varchar(40)","pass","dim_country.region_name"],["plant_key","int","pass","fact_inventory_daily.plant_key"],["stockout_sku_count","int","aggregate","fact_inventory_daily.stockout_flag"],["total_inventory_value_usd","decimal(18,2)","aggregate","fact_inventory_daily.inventory_value_usd"]],j:"fact_inventory_daily.plant_key,dim_plant.plant_key,dim_plant.country_key,dim_country.country_key"},
+{i:"6330",t:"dim_carrier",rows:142,refresh:"Daily 03:20 IST",cols:[["carrier_key","int","derived",""],["carrier_id","varchar(6)","pass","dbo_carrier.carrier_id"],["carrier_name","nvarchar(80)","pass","dbo_carrier.carrier_name"],["transport_mode","varchar(10)","pass","dbo_carrier.transport_mode"]]},
+{i:"6330",t:"fact_shipment",rows:17250331,refresh:"Hourly :40",cols:[["shipment_id","varchar(12)","pass","dbo_shipment.shipment_id"],["carrier_key","int","pass","dim_carrier.carrier_key"],["origin_plant_key","int","pass","dim_plant.plant_key"],["dest_country_key","int","pass","dim_country.country_key"],["so_number","varchar(10)","pass","dbo_shipment.so_number"],["so_line","int","pass","dbo_shipment.so_line"],["ship_date","date","pass","dbo_shipment.ship_date"],["delivered_date","date","pass","dbo_shipment.delivered_date"],["shipped_qty","decimal(13,3)","pass","dbo_shipment.shipped_qty"],["transit_days","int","derived","dbo_shipment.ship_date,dbo_shipment.delivered_date"],["freight_cost_usd","decimal(12,2)","derived","dbo_shipment.freight_cost,dbo_fx_rate.exchange_rate"]],j:"dbo_shipment.carrier_id,dim_carrier.carrier_id,dbo_shipment.origin_plant_id,dim_plant.plant_id,dbo_shipment.dest_country_code,dim_country.country_code,dbo_shipment.currency_code,dbo_fx_rate.from_currency",f:"dbo_fx_rate.to_currency,dbo_fx_rate.rate_date"},
+{i:"6330",t:"agg_lane_cost_monthly",rows:86400,refresh:"Daily 06:15 IST",cols:[["month_start","date","derived","fact_shipment.ship_date"],["origin_country","nvarchar(100)","pass","dim_country.country_name"],["dest_region","varchar(40)","pass","dim_country.region_name"],["transport_mode","varchar(10)","pass","dim_carrier.transport_mode"],["total_freight_usd","decimal(18,2)","aggregate","fact_shipment.freight_cost_usd"],["cost_per_unit","decimal(12,4)","derived","fact_shipment.freight_cost_usd,fact_shipment.shipped_qty"]],j:"fact_shipment.origin_plant_key,dim_plant.plant_key,dim_plant.country_key,dim_country.country_key,fact_shipment.dest_country_key,fact_shipment.carrier_key,dim_carrier.carrier_key"},
+{i:"6344",t:"dim_customer",rows:38915,refresh:"Daily 03:40 IST",cols:[["customer_key","int","derived",""],["customer_id","varchar(10)","pass","dbo_customer.customer_id"],["customer_name","nvarchar(120)","pass","dbo_customer.customer_name"],["sales_channel","varchar(20)","pass","dbo_customer.sales_channel"],["country_key","int","pass","dim_country.country_key"]],j:"dbo_customer.country_code,dim_country.country_code"},
+{i:"6344",t:"fact_order_fulfillment",rows:21604550,refresh:"Hourly :55",cols:[["so_number","varchar(10)","pass","dbo_sales_order.so_number"],["so_line","int","pass","dbo_sales_order.so_line"],["customer_key","int","pass","dim_customer.customer_key"],["requested_date","date","pass","dbo_sales_order.requested_date"],["delivered_date","date","pass","fact_shipment.delivered_date"],["ordered_qty","decimal(13,3)","pass","dbo_sales_order.order_qty"],["delivered_qty","decimal(13,3)","aggregate","fact_shipment.shipped_qty"],["on_time_flag","bit","derived","fact_shipment.delivered_date,dbo_sales_order.requested_date"],["in_full_flag","bit","derived","fact_shipment.shipped_qty,dbo_sales_order.order_qty"],["otif_flag","bit","derived","fact_shipment.delivered_date,fact_shipment.shipped_qty,dbo_sales_order.requested_date,dbo_sales_order.order_qty"]],j:"dbo_sales_order.customer_id,dim_customer.customer_id,dbo_sales_order.so_number,fact_shipment.so_number,dbo_sales_order.so_line,fact_shipment.so_line"},
+{i:"6344",t:"agg_otif_by_region",rows:18720,refresh:"Daily 06:30 IST",cols:[["month_start","date","derived","fact_order_fulfillment.requested_date"],["region_name","varchar(40)","pass","dim_country.region_name"],["sales_channel","varchar(20)","pass","dim_customer.sales_channel"],["order_lines","int","aggregate","fact_order_fulfillment.so_line"],["otif_pct","decimal(5,2)","derived","fact_order_fulfillment.otif_flag"]],j:"fact_order_fulfillment.customer_key,dim_customer.customer_key,dim_customer.country_key,dim_country.country_key"}
+],
+reports:[
+{i:"7101",t:"Executive SC Scorecard",tier:1,users:420,refresh:"Daily 07:30 IST",fields:[["agg_otif_by_region.otif_pct","a"],["agg_inventory_health_weekly.total_inventory_value_usd","a"],["agg_lane_cost_monthly.total_freight_usd","a"],["fact_vendor_otd.otd_pct","a"],["agg_otif_by_region.region_name","f"]],note:"Reviewed in the Monday leadership call"},
+{i:"7101",t:"Global Inventory Health",tier:1,users:260,refresh:"Daily 07:30 IST",fields:[["agg_inventory_health_weekly.region_name","g"],["agg_inventory_health_weekly.stockout_sku_count","a"],["agg_inventory_health_weekly.total_inventory_value_usd","a"],["dim_plant.plant_name","g"]]},
+{i:"7120",t:"Spend by Vendor & Country",tier:2,users:185,refresh:"Daily 08:00 IST",fields:[["fact_purchase_order.spend_usd","a"],["dim_vendor.vendor_name","g"],["dim_country.country_name","g"],["dim_country.region_name","f"]]},
+{i:"7120",t:"Vendor Scorecard",tier:2,users:140,refresh:"Daily 08:00 IST",fields:[["fact_vendor_otd.otd_pct","a"],["fact_vendor_otd.lines_received","a"],["dim_vendor.vendor_name","g"],["dim_vendor.vendor_category","f"]]},
+{i:"7135",t:"Freight Cost per Lane",tier:2,users:96,refresh:"Daily 08:15 IST",fields:[["agg_lane_cost_monthly.total_freight_usd","a"],["agg_lane_cost_monthly.cost_per_unit","a"],["agg_lane_cost_monthly.origin_country","g"],["agg_lane_cost_monthly.dest_region","g"],["agg_lane_cost_monthly.transport_mode","f"]]},
+{i:"7135",t:"Carrier Performance",tier:3,users:58,refresh:"Daily 08:15 IST",fields:[["fact_shipment.transit_days","a"],["dim_carrier.carrier_name","g"],["dim_country.country_name","g"]]},
+{i:"7142",t:"OTIF Weekly Review",tier:1,users:310,refresh:"Daily 07:45 IST",fields:[["agg_otif_by_region.otif_pct","a"],["agg_otif_by_region.region_name","g"],["agg_otif_by_region.sales_channel","f"]]},
+{i:"7142",t:"Backorder Tracker",tier:2,users:122,refresh:"Hourly :05",fields:[["fact_order_fulfillment.ordered_qty","a"],["fact_order_fulfillment.delivered_qty","a"],["fact_order_fulfillment.in_full_flag","f"],["dim_customer.customer_name","g"]]},
+{i:"7158",t:"Inventory Valuation – Month End",tier:1,users:75,refresh:"Daily 06:45 IST",fields:[["fact_inventory_daily.inventory_value_usd","a"],["dim_material.material_group","g"],["dim_plant.plant_name","g"],["dim_country.country_name","g"]],note:"Used in month-end close (WD-3)"}
+]};
+
+/* ---------- Helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n>=1e9?(n/1e9).toFixed(1)+'B':n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(n>=1e4?0:1)+'K':String(n);
+const W={ORIGIN:0,WARN:1,STALE:2,WRONG:3,BREAK:4};
+const EL={ORIGIN:'Changed',BREAK:'Breaks',WRONG:'Wrong numbers',STALE:'Goes stale',WARN:'Review',OK:'No impact'};
+const UMAP={a:'aggregate',g:'pass',f:'filter'};
+const ULAB={pass:'selected as-is',derived:'used in a calculation',aggregate:'aggregated',join:'used as a join key',filter:'used as a filter'};
+const CHG={drop:'Drop column',rename:'Rename column',type:'Change data type',logic:'Change values / logic',nullable:'Allow NULLs',drop_table:'Drop table',add_col:'Add column'};
+const CHV={type:'changed type',nullable:'now allows NULLs',logic:'has changed values'};
+const LAYER={raw:'Raw',mart:'Mart',bi:'BI'};
+const PRESETS=[
+ {l:'Change region mapping',i:'6126',t:'dbo_country',c:'region_code',x:'logic'},
+ {l:'Drop country_code',i:'6126',t:'dbo_country',c:'country_code',x:'drop'},
+ {l:'Narrow net_price type',i:'6126',t:'dbo_purchase_order',c:'net_price',x:'type'},
+ {l:'Change FX key type',i:'6126',t:'dbo_fx_rate',c:'from_currency',x:'type'},
+ {l:'NULLs in delivered_date',i:'6126',t:'dbo_shipment',c:'delivered_date',x:'nullable'},
+ {l:'Drop unused plant city',i:'6126',t:'dbo_plant',c:'city',x:'drop'},
+ {l:'Rename mart region_name',i:'6250',t:'dim_country',c:'region_name',x:'rename'}];
+
+/* ---------- Build graph from model ---------- */
+let M,G;
+function build(m){
+ const A=new Map(),byName=new Map(),out=new Map(),up=new Map(),down=new Map(),errs=[];
+ for(const r of m.raw){const id=r.i+'.'+r.t;byName.set(r.t,id);A.set(id,{id,i:r.i,name:r.t,layer:'raw',kind:'table',rows:r.rows||0,refresh:r.refresh||'',sample:r.sample||[],
+  cols:String(r.cols).split('|').map(x=>{const p=x.trim().split(/\s+/);return{name:p[0],type:p.slice(1).join(' '),src:[]}})})}
+ for(const r of m.mart){const id=r.i+'.'+r.t;byName.set(r.t,id);A.set(id,{id,i:r.i,name:r.t,layer:'mart',kind:'table',rows:r.rows||0,refresh:r.refresh||'',j:r.j||'',f:r.f||'',keys:[],
+  cols:r.cols.map(([n,t,u,s])=>({name:n,type:t,usage:u,refs:s?s.split(',').map(x=>x.trim()):[],src:[]}))})}
+ for(const r of m.reports){const id=r.i+'.'+r.t;A.set(id,{id,i:r.i,name:r.t,layer:'bi',kind:'report',tier:r.tier||3,users:r.users||0,refresh:r.refresh||'',note:r.note||'',
+  fields:r.fields.map(([ref,u])=>({ref,u:UMAP[u]||u}))})}
+ const res=ref=>{const k=ref.indexOf('.'),t=ref.slice(0,k),c=ref.slice(k+1),id=byName.get(t);
+  if(!id||!A.get(id).cols.some(x=>x.name===c)){errs.push(ref);return null}return id+'::'+c};
+ const link=(s,tg,u)=>{if(!out.has(s))out.set(s,[]);out.get(s).push({...tg,u});const st=s.split('::')[0],tt=tg.k==='col'?tg.id.split('::')[0]:tg.id;
+  if(!up.has(tt))up.set(tt,new Set());up.get(tt).add(st);if(!down.has(st))down.set(st,new Set());down.get(st).add(tt)};
+ for(const a of A.values()){
+  if(a.layer==='mart'){
+   for(const c of a.cols)for(const r of c.refs){const s=res(r);if(s){c.src.push(s);link(s,{k:'col',id:a.id+'::'+c.name},c.usage)}}
+   for(const [key,u] of [['j','join'],['f','filter']])for(const r of a[key].split(',').map(x=>x.trim()).filter(Boolean)){const s=res(r);if(s){link(s,{k:'tbl',id:a.id},u);a.keys.push({src:s,u})}}}
+  if(a.kind==='report')for(const f of a.fields){const s=res(f.ref);f.src=s;if(s)link(s,{k:'rep',id:a.id},f.u)}}
+ const dep=new Map();const D=id=>{if(dep.has(id))return dep.get(id);const a=A.get(id);if(a.layer==='raw'){dep.set(id,0);return 0}
+  dep.set(id,1);let d=1;for(const s of up.get(id)||[])if(A.get(s).kind==='table')d=Math.max(d,D(s)+1);dep.set(id,d);return d};
+ for(const a of A.values())if(a.kind==='table')D(a.id);
+ const mx=Math.max(0,...dep.values());for(const a of A.values())a.d=a.kind==='report'?mx+1:dep.get(a.id);
+ return{A,out,up,down,I:m.initiatives,errs};
+}
+const tOf=c=>c.split('::')[0];
+const shortC=c=>{const [t,col]=c.split('::');return M.A.get(t).name+'.'+col};
+const colsOf=id=>(M.A.get(id).cols||[]).map(c=>id+'::'+c.name);
+
+/* ---------- Simulation ---------- */
+function simulate(tid,col,x){
+ const cs=new Map(),ts=new Map(),broken=new Set(),q=[],hot=new Set();
+ const bumpT=(id,e,hop,why)=>{const c=ts.get(id);if(c&&c.e==='ORIGIN')return;if(!c||W[e]>W[c.e])ts.set(id,{e,hop:c?Math.min(c.hop,hop):hop,why});else if(hop<c.hop)c.hop=hop};
+ const setC=(id,e,carry,hop,why)=>{const c=cs.get(id);if(c){if(c.e==='ORIGIN'||W[c.e]>W[e])return;if(W[c.e]===W[e]&&(c.carry||!carry))return}
+  cs.set(id,{e,carry,hop:c?Math.min(c.hop,hop):hop,why});q.push(id);bumpT(tOf(id),e,hop,why)};
+ const breakT=(id,hop,why)=>{bumpT(id,'BREAK',hop,why);if(broken.has(id))return;broken.add(id);
+  for(const cc of colsOf(id))setC(cc,'STALE',null,hop,'Load failed, so '+M.A.get(id).name+' stops refreshing')};
+ const step=(s,u)=>{const c=s.carry;if(c){if(c==='drop'||c==='rename'||c==='drop_table')return{e:'BREAK'};
+  if(c==='type')return u==='pass'?{e:'WARN',carry:'type'}:u==='join'?{e:'BREAK'}:{e:'WRONG'};
+  if(c==='logic')return{e:'WRONG'};if(c==='nullable')return u==='pass'?{e:'WARN',carry:'nullable'}:{e:'WRONG'}}return{e:s.e}};
+ const why=(e,s,src,ed)=>{const n=shortC(src),ul=ed.k==='rep'&&ed.u==='pass'?'shown in a visual':ULAB[ed.u];
+  if(e==='BREAK'){if(ed.k==='rep')return'Visual errors: field '+n+' no longer exists';return s.carry==='type'?'Load fails: join key '+n+' changed type (implicit conversion error)':'Load fails: '+n+' no longer exists ('+ul+')'}
+  if(e==='WRONG')return s.carry?'Numbers shift: '+n+' '+CHV[s.carry]+' and is '+ul:'Inherits wrong values from '+n+' ('+ul+')';
+  if(e==='STALE')return ed.k==='rep'?'Shows stale numbers: '+M.A.get(tOf(src)).name+' stopped refreshing':'Reads '+M.A.get(tOf(src)).name+', which stopped refreshing';
+  return'Schema drift: '+n+' '+(CHV[s.carry]||'changed')+' and passes through'};
+ if(x!=='add_col'){
+  const origin=x==='drop_table'?colsOf(tid):[tid+'::'+col];
+  for(const o of origin){cs.set(o,{e:'ORIGIN',carry:x,hop:0,why:'Proposed change'});q.push(o)}}
+ ts.set(tid,{e:'ORIGIN',hop:0,why:CHG[x]});
+ let guard=0;
+ while(q.length&&guard++<20000){const c=q.shift(),s=cs.get(c);
+  for(const ed of M.out.get(c)||[]){const r=step(s,ed.u),tt=ed.k==='col'?tOf(ed.id):ed.id,hop=s.hop+1,w=why(r.e,s,c,ed);hot.add(tOf(c)+'>'+tt);
+   if(ed.k==='rep')bumpT(ed.id,r.e,hop,w);
+   else if(r.e==='BREAK')breakT(tt,hop,w);
+   else if(ed.k==='tbl')for(const cc of colsOf(tt))setC(cc,r.e,null,hop,w);
+   else setC(ed.id,r.e,r.carry||null,hop,w)}}
+ return{tid,col,x,cs,ts,hot,maxHop:Math.max(0,...[...ts.values()].map(v=>v.hop))};
+}
+
+/* ---------- Damage ---------- */
+function damage(R){
+ const EW={BREAK:1,WRONG:.9,STALE:.6,WARN:.15},TW={1:3,2:2,3:1},HT={BREAK:6,WRONG:4,STALE:1.5,WARN:1},HR={BREAK:3,WRONG:2,STALE:.5,WARN:.5};
+ let sum=0,h=0,users=0,rows=0;const inits=new Set(),cnt={BREAK:0,WRONG:0,STALE:0,WARN:0};let tables=0,reports=0,t1=0;
+ const list=[];
+ for(const [id,s] of R.ts){if(s.e==='ORIGIN')continue;const a=M.A.get(id);list.push({a,s});cnt[s.e]++;inits.add(a.i);
+  if(a.kind==='report'){reports++;users+=a.users;if(a.tier===1)t1++;sum+=EW[s.e]*TW[a.tier]*(1+Math.log10(Math.max(1,a.users))/2);h+=HR[s.e]}
+  else{tables++;rows+=a.rows;sum+=EW[s.e];h+=HT[s.e]}}
+ const score=Math.round(100*(1-Math.exp(-sum/20)));
+ const lvl=score>=75?'Critical':score>=50?'High':score>=25?'Medium':score>0?'Low':'None';
+ list.sort((p,q)=>p.s.hop-q.s.hop||W[q.s.e]-W[p.s.e]||p.a.name.localeCompare(q.a.name));
+ return{score,lvl,cnt,tables,reports,users,rows,inits,hours:Math.round(h*1.25),t1,list};
+}
+
+/* ---------- Form ---------- */
+const fi=$('#fi'),ft=$('#ft'),fc=$('#fc'),fx=$('#fx');
+function fillInit(){const ids=[...new Set([...M.A.values()].filter(a=>a.kind==='table').map(a=>a.i))];
+ fi.innerHTML=ids.map(i=>`<option value="${esc(i)}">${esc(i)} · ${esc(M.I[i]?.name||'')} (${esc(LAYER[M.I[i]?.layer]||'')})</option>`).join('')}
+function fillTables(){ft.innerHTML=[...M.A.values()].filter(a=>a.kind==='table'&&a.i===fi.value).map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');fillCols()}
+function fillCols(){const a=M.A.get(ft.value);if(!a){fc.innerHTML='';return}
+ fc.innerHTML=a.cols.map(c=>{const n=(M.out.get(a.id+'::'+c.name)||[]).length;return`<option value="${esc(c.name)}">${esc(c.name)} · ${n?n+' use'+(n>1?'s':''):'unused'}</option>`}).join('');
+ fc.disabled=fx.value==='drop_table'||fx.value==='add_col'}
+fx.innerHTML=Object.entries(CHG).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+fi.addEventListener('change',fillTables);ft.addEventListener('change',fillCols);fx.addEventListener('change',fillCols);
+$('#presets').insertAdjacentHTML('beforeend',PRESETS.map((p,k)=>`<button type="button" class="chip" data-p="${k}">${esc(p.l)}</button>`).join(''));
+$('#presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;applyPreset(PRESETS[b.dataset.p]);run()});
+function applyPreset(p){if(!M.I[p.i])return;fi.value=p.i;fillTables();ft.value=p.i+'.'+p.t;fx.value=p.x;fillCols();fc.value=p.c}
+$('#builder').addEventListener('submit',e=>{e.preventDefault();run()});
+
+/* ---------- Run + render ---------- */
+const S={R:null,D:null,hop:0,timer:0};
+function run(){if(!ft.value)return;clearTimeout(S.timer);
+ S.R=simulate(ft.value,fc.value,fx.value);S.D=damage(S.R);
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ S.hop=reduce?99:0;renderAll();
+ if(!reduce){const tick=()=>{S.hop++;renderGraph();if(S.hop<S.R.maxHop)S.timer=setTimeout(tick,420)};S.timer=setTimeout(tick,420)}}
+function renderAll(){renderReadout();renderGraph();renderTable();renderActions()}
+function chgText(){const R=S.R,a=M.A.get(R.tid);return`${CHG[R.x]}: <code>${esc(a.i)}.${esc(a.name)}${R.x==='drop_table'||R.x==='add_col'?'':'.'+esc(R.col)}</code>`}
+function renderReadout(){const D=S.D;
+ $('#chg').innerHTML='<b>Simulating</b> · '+chgText();
+ $('#sc').textContent=D.score;$('#lv').textContent=D.lvl+' risk';$('#lv').className='lvl lv-'+D.lvl;
+ $('#mt').style.width=D.score+'%';$('#mt').style.background=D.lvl==='Critical'?'var(--red)':D.lvl==='High'?'var(--wrong)':D.lvl==='Medium'?'var(--warn)':'var(--ok)';
+ $('#sum').textContent=D.list.length?`${D.tables} table${D.tables!==1?'s':''} and ${D.reports} report${D.reports!==1?'s':''} across ${D.inits.size} initiative${D.inits.size!==1?'s':''} are affected.`:'Nothing downstream uses this. Safe to ship.';
+ const k=[['Breaks (jobs or visuals fail)',D.cnt.BREAK],['Wrong numbers, no error raised',D.cnt.WRONG],['Goes stale',D.cnt.STALE],['Needs review',D.cnt.WARN],['Report users affected',D.users.toLocaleString('en-IN')],['Rows in impacted tables',fmt(D.rows)],['Tier-1 reports hit',D.t1],['Est. fix + regression effort',D.hours+' h']];
+ $('#kpis').innerHTML=k.map(([l,v])=>`<div class="strip"><span>${l}</span><b>${esc(v)}</b></div>`).join('')}
+
+const NW=196,NH=44,CW=246,RH=56,TOP=50,PAD=16;
+function layout(ids){
+ const byD=new Map();for(const id of ids){const d=M.A.get(id).d;if(!byD.has(d))byD.set(d,[]);byD.get(d).push(id)}
+ const ds=[...byD.keys()].sort((a,b)=>a-b),cols=ds.map(d=>byD.get(d).sort((p,q)=>{const a=M.A.get(p),b=M.A.get(q);return a.i.localeCompare(b.i)||a.name.localeCompare(b.name)}));
+ const set=new Set(ids),idx=new Map();const ix=()=>cols.forEach(c=>c.forEach((id,k)=>idx.set(id,k)));ix();
+ const bary=(id,nb)=>{const v=[...(nb.get(id)||[])].filter(n=>set.has(n)).map(n=>idx.get(n));return v.length?v.reduce((a,b)=>a+b,0)/v.length:idx.get(id)};
+ for(let s=0;s<4;s++){for(let c=1;c<cols.length;c++){const b=new Map(cols[c].map(id=>[id,bary(id,M.up)]));cols[c].sort((p,q)=>b.get(p)-b.get(q));ix()}
+  for(let c=cols.length-2;c>=0;c--){const b=new Map(cols[c].map(id=>[id,bary(id,M.down)]));cols[c].sort((p,q)=>b.get(p)-b.get(q));ix()}}
+ const mx=Math.max(1,...cols.map(c=>c.length)),pos=new Map();
+ cols.forEach((c,ci)=>{const off=(mx-c.length)*RH/2;c.forEach((id,k)=>pos.set(id,{x:PAD+ci*CW,y:TOP+off+k*RH}))});
+ return{pos,cols,W:PAD*2+(cols.length-1)*CW+NW,H:TOP+mx*RH+10};
+}
+function renderGraph(){
+ const R=S.R,only=$('#only').checked;
+ const vis=id=>{const s=R&&R.ts.get(id);return s&&s.hop<=S.hop?s:null};
+ let ids=[...M.A.keys()];if(only&&R&&R.ts.size>1)ids=ids.filter(id=>R.ts.has(id));
+ const L=layout(ids),P=L.pos;let h='';
+ L.cols.forEach((c,ci)=>{const a=M.A.get(c[0]),x=PAD+ci*CW-8;const lab=a.layer==='raw'?'Raw layer':a.layer==='bi'?'BI layer':'Mart · step '+a.d;
+  if(a.layer!=='mart'||ci%2===1)h+=`<rect class="bandr" x="${x}" y="8" width="${NW+16}" height="${L.H-14}" rx="8"/>`;
+  h+=`<text class="ch" x="${x+8}" y="32">${lab}</text>`});
+ for(const t of ids)for(const s of M.up.get(t)||[]){if(!P.has(s))continue;const a=P.get(s),b=P.get(t),x1=a.x+NW,y1=a.y+NH/2,x2=b.x,y2=b.y+NH/2,cx=(x1+x2)/2;
+  const ht=R&&R.hot.has(s+'>'+t)&&vis(t)&&vis(s),st=ht?vis(t).e:'';
+  h+=`<path class="e${ht?' hot':''}" ${ht?`style="stroke:var(--${st==='BREAK'?'red':st==='WRONG'?'wrong':st==='STALE'?'stale':'warn'})"`:''} d="M${x1} ${y1}C${cx} ${y1},${cx} ${y2},${x2} ${y2}"/>`}
+ for(const id of ids){const a=M.A.get(id),p=P.get(id),s=vis(id),dim=R&&R.ts.size>1&&!R.ts.has(id);
+  const nm=a.name.length>24?a.name.slice(0,23)+'…':a.name,sub=a.kind==='report'?`${a.i} · T${a.tier} · ${a.users} users`:`${a.i} · ${fmt(a.rows)} rows`;
+  h+=`<g class="n${s?' s-'+s.e:''}${dim?' dim':''}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(a.name)}"><rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" rx="7"/><text class="t1" x="${p.x+10}" y="${p.y+19}">${esc(nm)}</text><text class="t2" x="${p.x+10}" y="${p.y+35}">${esc(sub)}</text></g>`}
+ $('#graph').innerHTML=`<svg width="${L.W}" height="${L.H}" viewBox="0 0 ${L.W} ${L.H}" role="img" aria-label="Lineage from raw to mart to BI">${h}</svg>`;
+ $('#gtitle').textContent=R&&R.ts.size>1?`Blast radius: ${R.ts.size-1} downstream asset${R.ts.size>2?'s':''}`:'Lineage schematic';
+}
+$('#only').addEventListener('change',renderGraph);
+$('#graph').addEventListener('click',e=>{const g=e.target.closest('[data-id]');if(g)openD(g.dataset.id)});
+$('#graph').addEventListener('keydown',e=>{const g=e.target.closest('[data-id]');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openD(g.dataset.id)}});
+
+function renderTable(){const D=S.D;
+ $('#ttitle').textContent=D.list.length?`Impacted assets · ${D.list.length}`:'Impacted assets';
+ $('#rows').innerHTML=D.list.length?D.list.map(({a,s})=>`<tr><td><button class="aname" data-id="${esc(a.id)}">${esc(a.name)}</button></td><td>${LAYER[a.layer]}${a.kind==='report'?' · T'+a.tier:''}</td><td>${esc(a.i)} · ${esc(M.I[a.i]?.name||'')}</td><td><span class="pill p-${s.e}">${EL[s.e]}</span></td><td>${esc(s.why)}</td><td>${esc(M.I[a.i]?.owner||'')}</td><td class="num">${s.hop}</td></tr>`).join('')
+  :`<tr><td colspan="7" class="empty">No downstream table or report reads this. Nothing breaks.</td></tr>`}
+$('#rows').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)openD(b.dataset.id)});
+
+const RECS={drop:['Don’t drop in place. Use expand, migrate, contract: mark the column deprecated, migrate the consumers listed here, then drop it after two release cycles.','Add a contract test to the 6126 pipeline that fails CI when a consumed column disappears.'],
+ rename:['Add the new name alongside the old one (or expose a view alias), repoint consumers, then remove the old name.','Add a contract test that fails CI when a consumed column disappears.'],
+ type:['Add a new column with the new type and backfill it. Cast explicitly in the mart layer instead of relying on implicit conversion.','Re-validate join keys. Type mismatches on keys fail loads or silently drop rows.'],
+ logic:['Run old and new logic in parallel (shadow table) for one full refresh cycle and reconcile the KPIs before cut-over.','Send BI owners a before/after KPI diff. Numbers will move without any error being raised.'],
+ nullable:['Backfill or default NULLs at the raw layer, or add explicit COALESCE in the consuming marts.','Check inner joins and COUNT/AVG logic downstream, because NULLs silently drop rows.'],
+ drop_table:['Treat this as a decommission. Every direct consumer must migrate first, so publish a deprecation notice with a hard date.','Archive a final snapshot so historical reports can be rebuilt.'],
+ add_col:['This change only adds a column. It’s safe to ship; document the new column so mart teams can adopt it.']};
+function recs(){const R=S.R,D=S.D;let r=[...RECS[R.x]];
+ if(!D.list.length&&R.x!=='add_col')r=['No downstream consumer uses this column, so it’s safe to proceed. Still log it in the change register.'];
+ if(D.t1)r.push(`${D.t1} Tier-1 report${D.t1>1?'s are':' is'} affected. Schedule outside the month-end close window and get sign-off from their owners.`);
+ if([...R.ts.keys()].some(id=>M.A.get(id).i==='7158'&&id!==R.tid))r.push('Inventory Valuation feeds month-end close, so coordinate the date with Finance · Cost Accounting.');
+ if(D.cnt.WRONG)r.push(`${D.cnt.WRONG} asset${D.cnt.WRONG>1?'s':''} will show wrong numbers with no error. Add row-count and KPI reconciliation checks for the first runs.`);
+ return r}
+function owners(){const m=new Map();for(const {a,s} of S.D.list){const o=m.get(a.i)||{n:0,e:'WARN'};o.n++;if(W[s.e]>W[o.e])o.e=s.e;m.set(a.i,o)}
+ return[...m.entries()].sort((p,q)=>W[q[1].e]-W[p[1].e]||p[0].localeCompare(q[0]))}
+function renderActions(){
+ $('#recs').innerHTML=recs().map(t=>`<li>${esc(t)}</li>`).join('');
+ const o=owners();$('#notify').innerHTML=o.length?o.map(([i,v])=>`<li><div>${esc(M.I[i]?.owner||'')}<small>${esc(i)} · ${esc(M.I[i]?.name||'')} · ${v.n} asset${v.n>1?'s':''}</small></div><span class="pill p-${v.e}">${EL[v.e]}</span></li>`).join(''):'<li><div>No one<small>No downstream owners affected</small></div></li>';
+ $('#copied').textContent='';$('#fallback').style.display='none'}
+function report(){const R=S.R,D=S.D,a=M.A.get(R.tid);
+ const L=[`# Change impact: ${CHG[R.x]} ${a.i}.${a.name}${R.x==='drop_table'||R.x==='add_col'?'':'.'+R.col}`,'',`Risk: ${D.score}/100 (${D.lvl})`,`Impacted: ${D.tables} tables, ${D.reports} reports, ${D.inits.size} initiatives`,`Breaks: ${D.cnt.BREAK} · Wrong numbers: ${D.cnt.WRONG} · Stale: ${D.cnt.STALE} · Review: ${D.cnt.WARN}`,`Report users affected: ${D.users} · Est. effort: ${D.hours} h`,'','## Impacted assets'];
+ for(const {a:x,s} of D.list)L.push(`- [${EL[s.e]}] ${x.i}.${x.name} (${LAYER[x.layer]}): ${s.why}`);
+ L.push('','## Notify');for(const [i,v] of owners())L.push(`- ${M.I[i]?.owner} (${i} ${M.I[i]?.name}): ${v.n} assets, worst: ${EL[v.e]}`);
+ L.push('','## Before shipping');recs().forEach((t,k)=>L.push(`${k+1}. ${t}`));return L.join('\n')}
+$('#copy').addEventListener('click',async()=>{const t=report();try{await navigator.clipboard.writeText(t);$('#copied').textContent='Copied. Paste it into your change ticket.'}
+ catch(e){const f=$('#fallback');f.value=t;f.style.display='block';f.focus();f.select();$('#copied').textContent='Copy blocked here, so the text is selected below.'}});
+
+/* ---------- Drawer ---------- */
+const dr=$('#drawer'),veil=$('#veil');
+function openD(id){const a=M.A.get(id),R=S.R,s=R&&R.ts.get(id),I=M.I[a.i]||{};
+ $('#dt').textContent=a.name;$('#ds').textContent=`${a.i} · ${I.name||''} · ${LAYER[a.layer]} layer`;
+ let h=`<div class="kv"><span>Owner</span><b>${esc(I.owner||'')}</b>${I.source?`<span>Source</span><b>${esc(I.source)}</b>`:''}${a.kind==='report'?`<span>Tool</span><b>Power BI</b><span>Tier</span><b>T${a.tier}</b><span>Monthly users</span><b>${a.users}</b>`:`<span>Rows</span><b>${a.rows.toLocaleString('en-IN')}</b>`}<span>Refresh</span><b>${esc(a.refresh)}</b>${a.note?`<span>Note</span><b>${esc(a.note)}</b>`:''}</div>`;
+ if(s)h+=`<div class="why"><span class="pill p-${s.e}">${EL[s.e]}</span> ${s.e==='ORIGIN'?esc(CHG[R.x]):esc(s.why)}</div>`;
+ const cst=c=>{const v=R&&R.cs.get(id+'::'+c);return v?`<span class="pill p-${v.e}">${EL[v.e]}</span>`:'<span class="pill p-OK">OK</span>'};
+ if(a.kind==='table'){
+  h+=`<h4>Columns</h4><div class="scroll"><table class="mini"><thead><tr><th>Column</th><th>Type</th><th>${a.layer==='raw'?'Used by':'From'}</th><th>Status</th></tr></thead><tbody>`+
+  a.cols.map(c=>{const ln=a.layer==='raw'?(()=>{const n=(M.out.get(id+'::'+c.name)||[]).length;return n?n+' consumer'+(n>1?'s':''):'unused'})():(c.src.length?c.src.map(x=>`<code>${esc(shortC(x))}</code>`).join('<br>')+` <small>(${esc(c.usage)})</small>`:`<small>${esc(c.usage)}, surrogate key</small>`);
+   return`<tr><td><code>${esc(c.name)}</code></td><td><code>${esc(c.type)}</code></td><td>${ln}</td><td>${cst(c.name)}</td></tr>`}).join('')+`</tbody></table></div>`;
+  if(a.keys&&a.keys.length)h+=`<h4>Joins and filters</h4><ul style="margin:0;padding-left:18px;font-size:14px">${a.keys.map(k=>`<li><code>${esc(shortC(k.src))}</code> · ${esc(ULAB[k.u])}</li>`).join('')}</ul>`;
+  if(a.sample&&a.sample.length)h+=`<h4>Sample rows</h4><div class="scroll"><table class="mini"><thead><tr>${a.cols.map(c=>`<th>${esc(c.name)}</th>`).join('')}</tr></thead><tbody>${a.sample.map(r=>`<tr>${r.map(v=>`<td style="white-space:nowrap">${v===''?'<small>NULL</small>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+ else h+=`<h4>Fields in this report</h4><div class="scroll"><table class="mini"><thead><tr><th>Field</th><th>Usage</th></tr></thead><tbody>${a.fields.map(f=>`<tr><td><code>${esc(f.ref)}</code></td><td>${esc(f.u==='pass'?'axis / group-by':f.u)}</td></tr>`).join('')}</tbody></table></div>`;
+ const lst=(set,t)=>{const v=[...(set||[])];return v.length?`<h4>${t}</h4><ul style="margin:0;padding-left:18px;font-size:14px">${v.map(x=>`<li>${esc(M.A.get(x).i)} · ${esc(M.A.get(x).name)}</li>`).join('')}</ul>`:''};
+ h+=lst(M.up.get(id),'Upstream')+lst(M.down.get(id),'Downstream');
+ $('#db').innerHTML=h;dr.classList.add('on');veil.classList.add('on');dr.setAttribute('aria-hidden','false');$('#dx').focus()}
+const closeD=()=>{dr.classList.remove('on');veil.classList.remove('on');dr.setAttribute('aria-hidden','true')};
+$('#dx').addEventListener('click',closeD);veil.addEventListener('click',closeD);document.addEventListener('keydown',e=>{if(e.key==='Escape')closeD()});
+
+/* ---------- Import / export ---------- */
+let CUR=MODEL;
+$('#iexp').addEventListener('click',async()=>{const t=JSON.stringify(CUR,null,1);const ta=$('#ijson');try{await navigator.clipboard.writeText(t);$('#ierr').textContent=''}catch(e){ta.value=t;ta.select()}});
+$('#iload').addEventListener('click',()=>{try{const m=JSON.parse($('#ijson').value);if(!m.initiatives||!m.raw||!m.mart||!m.reports)throw new Error('Needs initiatives, raw, mart and reports');
+ const nm=build(m);M=nm;CUR=m;fillInit();fillTables();$('#ierr').style.color='var(--mute)';$('#ierr').textContent=nm.errs.length?`Loaded with ${nm.errs.length} unresolved reference(s): ${nm.errs.slice(0,3).join(', ')}`:'Loaded.';run()}
+ catch(e){$('#ierr').style.color='var(--red)';$('#ierr').textContent='Could not load: '+e.message}});
+
+/* ---------- Start mid-use ---------- */
+M=build(MODEL);fillInit();fillTables();applyPreset(PRESETS[0]);run();
+}
+</script>
+</body>
+</html>
